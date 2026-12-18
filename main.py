@@ -2,6 +2,7 @@
 #from smbus2 import SMBus
 from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
+import signal
 #import epd2in13_V4
 
 # OBRAZOVKA
@@ -34,39 +35,92 @@ from pathlib import Path
 
 SLOZKA = Path(__file__).parent / "pictures"
 
-def test_main():
-    font = ImageFont.load_default()
-    velky_text = ImageFont.load_default(20)
+TOOLS = [
+    {
+        "name": "Wifi Scan",
+        "icon": "wifi.png",
+        "description": "Scan okoli",
+    },
+    {
+        "name": "BLE Recon",
+        "icon": "ble.png",
+        "description": "Apple & BT scan",
+    },
+    {
+        "name": "Shutdown",
+        "icon": "zigbee.png",
+        "description": "Vypnout RPi",
+    },
+]
+FONT_SMALL = ImageFont.load_default()
+FONT_LARGE = ImageFont.load_default(20)
+
+current_index = 0
+STATE_MENU = "MENU"
+epd = None
+
+def vykresli_kartu(index):
+    nastroj = TOOLS[index]
+
     canvas = Image.new("1", (250, 122), 255)
     draw = ImageDraw.Draw(canvas)
-    tools = [ {
-            "name": "Wifi Scan",
-            "icon": "wifi.png",
-            "description": "Wifi Scan",
-        },
-        {
-            "name": "BLE Recon",
-            "icon": "ble.png",
-            "description": "BLE Recon",
-        },
-        {
-            "name": "Shutdown",
-            "icon": "zigbee.png",
-            "description": "Shutdown",
-        },
-        ]
-    i = 1
-    i = (i + 1) % len(tools)
-    
+
+    # Horní lišta
     draw.line((0, 20, 249, 20), fill=0, width=1)
-    draw.text((10, 4), "PiScoutTool V0.0.1", fill=0, font=font)
-    draw.text((175, 4), "Zde baterie", fill=0, font=font)
-    canvas.paste(Image.open(SLOZKA / tools[i]["icon"]), (10, 45))
-    draw.text((70, 45), tools[i]["name"], fill=0, font=velky_text)
-    draw.text((70, 70), tools[i]["description"], fill=0, font=font)
+    draw.text((10, 4), "PiScoutTool V0.0.1", fill=0, font=FONT_SMALL)
+    draw.text((175, 4), "BAT: --%", fill=0, font=FONT_SMALL)
+
+    cesta_ikony = SLOZKA / nastroj["icon"]
+    if cesta_ikony.exists():
+        ikona = Image.open(cesta_ikony).convert("1")
+        canvas.paste(ikona, (10, 45))
+
+    # Název a popis
+    draw.text((70, 45), nastroj["name"], fill=0, font=FONT_LARGE)
+    draw.text((70, 70), nastroj["description"], fill=0, font=FONT_SMALL)
+
+    return canvas
+
+def ukaz_na_obrazovce(obrazek):
+    if epd is not None:
+        epd.displayPartial(epd.getbuffer(obrazek))
+    else:
+        obrazek.save("test.png")
+        print(f"Ulozen nahled pro: {TOOLS[current_index]['name']}")
 
 
-    canvas.save("test.png")
+def jedno_kliknuti(signum, frame):
+    global current_index
+    if STATE_MENU == "MENU":
+        current_index = (current_index + 1) % len(TOOLS)
+        print(f"Prepinam na: {TOOLS[current_index]['name']}")
+        obrazek = vykresli_kartu(current_index)
+        ukaz_na_obrazovce(obrazek)
+
+
+def dvojklik(signum, frame):
+    global STATE_MENU
+    if STATE_MENU == "MENU":
+        STATE_MENU = "BEZI"
+        print(f"Spoustim nastroj: {TOOLS[current_index]['name']}")
+
+
+def main():
+    signal.signal(signal.SIGUSR1, jedno_kliknuti)
+    signal.signal(signal.SIGUSR2, dvojklik)
+
+    prvni_obrazek = vykresli_kartu(current_index)
+    ukaz_na_obrazovce(prvni_obrazek)
+    print("Bezi. Cekam na signaly (Ctrl+C pro ukonceni)...")
+
+    try:
+        while True:
+            signal.pause()
+    except KeyboardInterrupt:
+        print("\nUkoncuji...")
+        if epd is not None:
+            epd.sleep()
+
 
 if __name__ == "__main__":
-    test_main()
+    main()
