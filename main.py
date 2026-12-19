@@ -1,9 +1,11 @@
 #import time
-#from smbus2 import SMBus
+from test import test
+
+from smbus2 import SMBus
 from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
 import signal
-#import epd2in13_V4
+import epd2in13_V4
 
 # OBRAZOVKA
 # x = 250 sloupců, čím větší x, tim více jdeme doprava
@@ -40,16 +42,19 @@ TOOLS = [
         "name": "Wifi Scan",
         "icon": "wifi.png",
         "description": "Scan okoli",
+        "action": test,
     },
     {
         "name": "BLE Recon",
         "icon": "ble.png",
         "description": "Apple & BT scan",
+        "action": test,
     },
     {
         "name": "Shutdown",
         "icon": "zigbee.png",
         "description": "Vypnout RPi",
+        "action": test,
     },
 ]
 FONT_SMALL = ImageFont.load_default()
@@ -58,6 +63,7 @@ FONT_LARGE = ImageFont.load_default(20)
 current_index = 0
 STATE_MENU = "MENU"
 epd = None
+loop = 0
 
 def vykresli_kartu(index):
     nastroj = TOOLS[index]
@@ -69,6 +75,7 @@ def vykresli_kartu(index):
     draw.line((0, 20, 249, 20), fill=0, width=1)
     draw.text((10, 4), "PiScoutTool V0.0.1", fill=0, font=FONT_SMALL)
     draw.text((175, 4), "BAT: --%", fill=0, font=FONT_SMALL)
+    draw.text((220, 4), str(loop) + "/7", fill=0, font=FONT_SMALL)
 
     cesta_ikony = SLOZKA / nastroj["icon"]
     if cesta_ikony.exists():
@@ -82,8 +89,16 @@ def vykresli_kartu(index):
     return canvas
 
 def ukaz_na_obrazovce(obrazek):
+    global loop
+
     if epd is not None:
+        loop += 1
         epd.displayPartial(epd.getbuffer(obrazek))
+        if loop % 8 == 0:
+            epd.displayPartBaseImage(epd.getbuffer(obrazek))
+            loop = 0
+        else:
+            epd.displayPartial(epd.getbuffer(obrazek))
     else:
         obrazek.save("test.png")
         print(f"Ulozen nahled pro: {TOOLS[current_index]['name']}")
@@ -99,17 +114,37 @@ def jedno_kliknuti(signum, frame):
 
 
 def dvojklik(signum, frame):
-    global STATE_MENU
+    global STATE_MENU, current_index
     if STATE_MENU == "MENU":
+        nastroj = TOOLS[current_index]
         STATE_MENU = "BEZI"
         print(f"Spoustim nastroj: {TOOLS[current_index]['name']}")
 
+        funkce = nastroj["action"]
+        if funkce is not None:
+            funkce()
+        else:
+            print(f"Nastroj {TOOLS[current_index]['name']} nema definovanou akci.")
+    elif STATE_MENU == "BEZI":
+        STATE_MENU = "MENU"
+        print("Vraceni do menu")
+        current_index = 0
+        obrazek = vykresli_kartu(current_index)
+        ukaz_na_obrazovce(obrazek)
+
+
+
 
 def main():
+    global epd
+    epd = epd2in13_V4.EPD()
+    epd.init()
+    epd.Clear(0xFF)
     signal.signal(signal.SIGUSR1, jedno_kliknuti)
     signal.signal(signal.SIGUSR2, dvojklik)
 
     prvni_obrazek = vykresli_kartu(current_index)
+    epd.displayPartBaseImage(epd.getbuffer(prvni_obrazek))
     ukaz_na_obrazovce(prvni_obrazek)
     print("Bezi. Cekam na signaly (Ctrl+C pro ukonceni)...")
 
