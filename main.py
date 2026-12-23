@@ -1,5 +1,6 @@
 #import time
 from test import test
+from src.apple_ble.apple_ble_main import apple_main, apple_end
 
 from smbus2 import SMBus
 from PIL import Image, ImageDraw, ImageFont
@@ -43,18 +44,21 @@ TOOLS = [
         "icon": "wifi.png",
         "description": "Scan okoli",
         "action": test,
+        "stop_action": None,
     },
     {
-        "name": "BLE Recon",
+        "name": "Apple_BLE_Spoofing",
         "icon": "ble.png",
-        "description": "Apple & BT scan",
-        "action": test,
+        "description": "Apple & BT spoofing",
+        "action": apple_main,
+        "stop_action": apple_end,
     },
     {
         "name": "Shutdown",
         "icon": "zigbee.png",
         "description": "Vypnout RPi",
         "action": test,
+        "stop_action": None,
     },
 ]
 FONT_SMALL = ImageFont.load_default()
@@ -65,8 +69,8 @@ STATE_MENU = "MENU"
 epd = None
 loop = 0
 
-def vykresli_kartu(index):
-    nastroj = TOOLS[index]
+def render_card(index):
+    tool = TOOLS[index]
 
     canvas = Image.new("1", (250, 122), 255)
     draw = ImageDraw.Draw(canvas)
@@ -77,18 +81,18 @@ def vykresli_kartu(index):
     draw.text((175, 4), "BAT: --%", fill=0, font=FONT_SMALL)
     draw.text((220, 4), str(loop) + "/7", fill=0, font=FONT_SMALL)
 
-    cesta_ikony = SLOZKA / nastroj["icon"]
-    if cesta_ikony.exists():
-        ikona = Image.open(cesta_ikony).convert("1")
-        canvas.paste(ikona, (10, 45))
+    icon_path = SLOZKA / tool["icon"]
+    if icon_path.exists():
+        icon = Image.open(icon_path).convert("1")
+        canvas.paste(icon, (10, 45))
 
     # Název a popis
-    draw.text((70, 45), nastroj["name"], fill=0, font=FONT_LARGE)
-    draw.text((70, 70), nastroj["description"], fill=0, font=FONT_SMALL)
+    draw.text((70, 45), tool["name"], fill=0, font=FONT_LARGE)
+    draw.text((70, 70), tool["description"], fill=0, font=FONT_SMALL)
 
     return canvas
 
-def ukaz_na_obrazovce(obrazek):
+def print_card(obrazek):
     global loop
 
     if epd is not None:
@@ -98,7 +102,7 @@ def ukaz_na_obrazovce(obrazek):
             epd.displayPartBaseImage(epd.getbuffer(obrazek))
             loop = 0
         else:
-            epd.displayPartial(epd.getbuffer(obrazek))
+            epd.displayPartial(epd.getbuffer    (obrazek))
     else:
         obrazek.save("test.png")
         print(f"Ulozen nahled pro: {TOOLS[current_index]['name']}")
@@ -109,8 +113,8 @@ def jedno_kliknuti(signum, frame):
     if STATE_MENU == "MENU":
         current_index = (current_index + 1) % len(TOOLS)
         print(f"Prepinam na: {TOOLS[current_index]['name']}")
-        obrazek = vykresli_kartu(current_index)
-        ukaz_na_obrazovce(obrazek)
+        obrazek = render_card(current_index)
+        print_card(obrazek)
 
 
 def dvojklik(signum, frame):
@@ -120,17 +124,20 @@ def dvojklik(signum, frame):
         STATE_MENU = "BEZI"
         print(f"Spoustim nastroj: {TOOLS[current_index]['name']}")
 
-        funkce = nastroj["action"]
-        if funkce is not None:
-            funkce()
+        func = nastroj["action"]
+        if func is not None:
+            func(print_card)
         else:
             print(f"Nastroj {TOOLS[current_index]['name']} nema definovanou akci.")
     elif STATE_MENU == "BEZI":
+        stop_func = TOOLS[current_index]["stop_action"]
         STATE_MENU = "MENU"
         print("Vraceni do menu")
+        if stop_func is not None:
+            stop_func()
         current_index = 0
-        obrazek = vykresli_kartu(current_index)
-        ukaz_na_obrazovce(obrazek)
+        obrazek = render_card(current_index)
+        print_card(obrazek)
 
 
 
@@ -143,9 +150,9 @@ def main():
     signal.signal(signal.SIGUSR1, jedno_kliknuti)
     signal.signal(signal.SIGUSR2, dvojklik)
 
-    prvni_obrazek = vykresli_kartu(current_index)
-    epd.displayPartBaseImage(epd.getbuffer(prvni_obrazek))
-    ukaz_na_obrazovce(prvni_obrazek)
+    first_image = render_card(current_index)
+    epd.displayPartBaseImage(epd.getbuffer(first_image))
+    print_card(first_image)
     print("Bezi. Cekam na signaly (Ctrl+C pro ukonceni)...")
 
     try:
