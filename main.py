@@ -1,4 +1,4 @@
-#import time
+import time
 from test import test
 from src.apple_ble.apple_ble_main import apple_main, apple_end
 
@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
 import signal
 import epd2in13_V4
+import threading
 
 # OBRAZOVKA
 # x = 250 sloupců, čím větší x, tim více jdeme doprava
@@ -68,6 +69,7 @@ current_index = 0
 STATE_MENU = "MENU"
 epd = None
 loop = 0
+current_thread = None
 
 def render_card(index):
     tool = TOOLS[index]
@@ -77,7 +79,7 @@ def render_card(index):
 
     # Horní lišta
     draw.line((0, 20, 249, 20), fill=0, width=1)
-    draw.text((10, 4), "PiScoutTool V0.0.1", fill=0, font=FONT_SMALL)
+    draw.text((10, 4), "PiScoutTool V0.0.2", fill=0, font=FONT_SMALL)
     draw.text((175, 4), "BAT: --%", fill=0, font=FONT_SMALL)
     draw.text((220, 4), str(loop) + "/7", fill=0, font=FONT_SMALL)
 
@@ -102,7 +104,7 @@ def print_card(obrazek):
             epd.displayPartBaseImage(epd.getbuffer(obrazek))
             loop = 0
         else:
-            epd.displayPartial(epd.getbuffer    (obrazek))
+            epd.displayPartial(epd.getbuffer(obrazek))
     else:
         obrazek.save("test.png")
         print(f"Ulozen nahled pro: {TOOLS[current_index]['name']}")
@@ -118,7 +120,7 @@ def jedno_kliknuti(signum, frame):
 
 
 def dvojklik(signum, frame):
-    global STATE_MENU, current_index
+    global STATE_MENU, current_index, current_thread
     if STATE_MENU == "MENU":
         nastroj = TOOLS[current_index]
         STATE_MENU = "BEZI"
@@ -126,7 +128,8 @@ def dvojklik(signum, frame):
 
         func = nastroj["action"]
         if func is not None:
-            func(print_card)
+            current_thread = threading.Thread(target=func, args=(print_card,), daemon=True)
+            current_thread.start()
         else:
             print(f"Nastroj {TOOLS[current_index]['name']} nema definovanou akci.")
     elif STATE_MENU == "BEZI":
@@ -135,12 +138,12 @@ def dvojklik(signum, frame):
         print("Vraceni do menu")
         if stop_func is not None:
             stop_func()
+        if current_thread is not None:
+            current_thread.join(timeout=1.0)
+            current_thread = None
         current_index = 0
         obrazek = render_card(current_index)
         print_card(obrazek)
-
-
-
 
 def main():
     global epd
