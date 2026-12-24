@@ -1,5 +1,5 @@
 import time
-from list import random_akce
+from src.apple_ble.list import random_akce
 import random
 from scapy.all import RandMAC
 from scapy.layers.bluetooth import (
