@@ -84,8 +84,6 @@ def apple_main(print_card):
 def apple_end():
     global bt, running
     running = False
-    send_cmd(bt, HCI_Cmd_LE_Set_Advertise_Enable(enable=0))
-    print("Advertising stopped")
 
 
 
