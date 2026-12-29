@@ -1,6 +1,5 @@
 import time
 from src.apple_ble.list import random_akce
-from src.battery.battery_main import battery_main
 
 import random
 from scapy.all import RandMAC
