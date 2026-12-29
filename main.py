@@ -21,9 +21,9 @@ TOOLS = [
         "stop_action": None,
     },
     {
-        "name": "Apple_BLE_Spoofing",
+        "name": "Apple_BLE_Spoof",
         "icon": "ble.png",
-        "description": "Apple & BT spoofing",
+        "description": "Apple BT spoof",
         "action": apple_main,
         "stop_action": apple_end,
     },
