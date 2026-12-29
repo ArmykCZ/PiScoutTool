@@ -1,5 +1,7 @@
 import time
 from src.apple_ble.list import random_akce
+from src.battery.battery_main import battery_main
+
 import random
 from scapy.all import RandMAC
 from scapy.layers.bluetooth import (
@@ -37,7 +39,7 @@ def render_card():
     # Horní lišta
     draw.line((0, 20, 249, 20), fill=0, width=1)
     draw.text((10, 4), "PiScoutTool V0.0.2", fill=0, font=FONT_SMALL)
-    draw.text((175, 4), "BAT: --%", fill=0, font=FONT_SMALL)
+    draw.text((175, 4), f"BAT: {battery_main()}%", fill=0, font=FONT_SMALL)
 
 
     return canvas

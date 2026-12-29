@@ -1,6 +1,7 @@
 import time
 from test import test
 from src.apple_ble.apple_ble_main import apple_main, apple_end
+from src.shutdown.shutdown import shutdown_main
 
 from smbus2 import SMBus
 from PIL import Image, ImageDraw, ImageFont
@@ -8,34 +9,6 @@ from pathlib import Path
 import signal
 import epd2in13_V4
 import threading
-
-# OBRAZOVKA
-# x = 250 sloupců, čím větší x, tim více jdeme doprava
-# y = 122 řádků, čím větší y, tim více jdeme dolů
-# střed cca (125, 61)
-
-# KRESLENÍ
-# bit 1 = bílé pozadí/barva
-# bit 0 = černé pozadí/barva
-# image = Image.new('1', (250, 122), 255)
-# funkce Image = data v paměti
-# ImageDraw = malování tvarů, textu...
-# Font = písmo, které se použije pro text
-#      canvas = Image.new('1', (250, 122), 255) # plátno
-#      draw = ImageDraw.Draw(canvas)            # štětec napojený na plátno
-
-# TVARY
-# bod = draw.point((x, y), fill=0) | x, y = souřadnice bodu
-# čára = draw.line((x1, y1, x2, y2), fill=0) | x1, y1 = počáteční souřadnice, x2, y2 = koncové souřadnice
-# kruh = draw.ellipse((x1, y1, x2, y2), fill=0) | x1, y1 = levý horní roh, x2, y2 = pravý dolní roh
-# obdelník = draw.rectangle((x1, y1, x2, y2), fill=0) | x1, y1 = levý horní roh, x2, y2 = pravý dolní roh
-
-# TEXT
-# Imagefont.load_default() = defaultní písmo
-# draw.text((x, y), "text", fill=0, font=font)
-
-# Obrázek
-# canvas.paste(icon_image, (x, y))
 
 SLOZKA = Path(__file__).parent / "pictures"
 
@@ -58,7 +31,7 @@ TOOLS = [
         "name": "Shutdown",
         "icon": "zigbee.png",
         "description": "Vypnout RPi",
-        "action": test,
+        "action": shutdown_main,
         "stop_action": None,
     },
 ]
@@ -70,8 +43,33 @@ STATE_MENU = "MENU"
 epd = None
 loop = 0
 current_thread = None
+percentage = 0
+battery_address = 0x57
+bus = None
+i = 0
+last_percentage = None
 
-def render_card(index):
+def refresh_battery():
+    global percentage, battery_address, bus, i, last_percentage
+    try:
+        percentage = bus.read_byte_data(battery_address, 0x2A)
+
+        if i == 0:
+            last_percentage = percentage
+            i += 1
+        elif i != 4:
+            i += 1
+        else:
+            i = 1
+            last_percentage = percentage
+
+        if percentage < 0 or percentage > 100:
+            return last_percentage
+        return percentage
+    except Exception as e:
+        print(f"[!] I2C baterie: {e}")
+
+def render_card(index, battery):
     tool = TOOLS[index]
 
     canvas = Image.new("1", (250, 122), 255)
@@ -80,7 +78,7 @@ def render_card(index):
     # Horní lišta
     draw.line((0, 20, 249, 20), fill=0, width=1)
     draw.text((10, 4), "PiScoutTool V0.0.2", fill=0, font=FONT_SMALL)
-    draw.text((175, 4), "BAT: --%", fill=0, font=FONT_SMALL)
+    draw.text((175, 4), f"BAT: {battery}%", fill=0, font=FONT_SMALL)
     draw.text((220, 4), str(loop) + "/7", fill=0, font=FONT_SMALL)
 
     icon_path = SLOZKA / tool["icon"]
@@ -99,7 +97,6 @@ def print_card(obrazek):
 
     if epd is not None:
         loop += 1
-        epd.displayPartial(epd.getbuffer(obrazek))
         if loop % 8 == 0:
             epd.displayPartBaseImage(epd.getbuffer(obrazek))
             loop = 0
@@ -115,7 +112,7 @@ def jedno_kliknuti(signum, frame):
     if STATE_MENU == "MENU":
         current_index = (current_index + 1) % len(TOOLS)
         print(f"Prepinam na: {TOOLS[current_index]['name']}")
-        obrazek = render_card(current_index)
+        obrazek = render_card(current_index, refresh_battery())
         print_card(obrazek)
 
 
@@ -142,18 +139,27 @@ def dvojklik(signum, frame):
             current_thread.join(timeout=1.0)
             current_thread = None
         current_index = 0
-        obrazek = render_card(current_index)
+        obrazek = render_card(current_index, refresh_battery())
         print_card(obrazek)
 
 def main():
-    global epd
+    global epd, percentage, bus
     epd = epd2in13_V4.EPD()
     epd.init()
     epd.Clear(0xFF)
+
+    bus = None
+    percentage = "--"
+    try:
+        bus = SMBus(1)
+        refresh_battery()
+    except Exception as e:
+        print(f"[!] I2C baterie: {e}")
+
     signal.signal(signal.SIGUSR1, jedno_kliknuti)
     signal.signal(signal.SIGUSR2, dvojklik)
 
-    first_image = render_card(current_index)
+    first_image = render_card(current_index, percentage)
     epd.displayPartBaseImage(epd.getbuffer(first_image))
     print_card(first_image)
     print("Bezi. Cekam na signaly (Ctrl+C pro ukonceni)...")
@@ -163,8 +169,11 @@ def main():
             signal.pause()
     except KeyboardInterrupt:
         print("\nUkoncuji...")
+    finally:
         if epd is not None:
             epd.sleep()
+        if bus is not None:
+            bus.close()
 
 
 if __name__ == "__main__":
