@@ -129,6 +129,7 @@ def dvojklik(signum, frame):
             current_thread.start()
         else:
             print(f"Nastroj {TOOLS[current_index]['name']} nema definovanou akci.")
+            STATE_MENU = "MENU"
     elif STATE_MENU == "BEZI":
         stop_func = TOOLS[current_index]["stop_action"]
         STATE_MENU = "MENU"
